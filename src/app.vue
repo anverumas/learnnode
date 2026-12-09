@@ -15,7 +15,7 @@ const isNotFound = ref(false)
 let debounceTimer = null
 let activeController = null
 
-const API_BASE = 'https://rickandmortyapi.com/api/character'
+const API_BASE = '/api/character'
 
 function buildUrl(page, name) {
   const params = new URLSearchParams()
@@ -34,6 +34,8 @@ async function fetchCharacters({ page = 1, name = '', controller, scroll = false
   try {
     const url = buildUrl(page, name)
     const response = await fetch(url, { signal: controller.signal })
+
+    if (controller.signal.aborted) return
 
     if (response.status === 404) {
       characters.value = []
@@ -108,6 +110,7 @@ function handleSearchSubmit(value) {
 }
 
 function handlePageChange(page) {
+  debouncedSearch.cancel()
   currentPage.value = page
   scheduleLoad({ page, name: searchQuery.value, immediate: true, scroll: true })
 }
