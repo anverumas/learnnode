@@ -12,6 +12,7 @@ const isLoading = ref(false)
 const errorMessage = ref('')
 const isNotFound = ref(false)
 
+let debounceTimer = null
 let activeController = null
 
 const API_BASE = 'https://rickandmortyapi.com/api/character'
@@ -25,12 +26,7 @@ function buildUrl(page, name) {
   return `${API_BASE}?${params.toString()}`
 }
 
-async function fetchCharacters({ page = 1, name = '', scroll = false } = {}) {
-  // Отменяем предыдущий незавершённый запрос
-  activeController?.abort()
-  const controller = new AbortController()
-  activeController = controller
-
+async function fetchCharacters({ page = 1, name = '', controller, scroll = false } = {}) {
   isLoading.value = true
   errorMessage.value = ''
   isNotFound.value = false
@@ -77,9 +73,26 @@ async function fetchCharacters({ page = 1, name = '', scroll = false } = {}) {
   }
 }
 
+function scheduleLoad({ page = 1, name = '', immediate = false, scroll = false } = {}) {
+  clearTimeout(debounceTimer)
+  activeController?.abort()
+
+  const run = () => {
+    const controller = new AbortController()
+    activeController = controller
+    fetchCharacters({ page, name, controller, scroll })
+  }
+
+  if (immediate) {
+    run()
+  } else {
+    debounceTimer = setTimeout(run, 300)
+  }
+}
+
 const debouncedSearch = debounce((value) => {
   currentPage.value = 1
-  fetchCharacters({ page: 1, name: value, scroll: false })
+  scheduleLoad({ page: 1, name: value, immediate: true, scroll: false })
 }, 400)
 
 function handleSearchInput(value) {
@@ -91,19 +104,20 @@ function handleSearchSubmit(value) {
   debouncedSearch.cancel()
   searchQuery.value = value
   currentPage.value = 1
-  fetchCharacters({ page: 1, name: value, scroll: false })
+  scheduleLoad({ page: 1, name: value, immediate: true, scroll: false })
 }
 
 function handlePageChange(page) {
   currentPage.value = page
-  fetchCharacters({ page, name: searchQuery.value, scroll: true })
+  scheduleLoad({ page, name: searchQuery.value, immediate: true, scroll: true })
 }
 
 onMounted(() => {
-  fetchCharacters({ page: currentPage.value, name: searchQuery.value, scroll: false })
+  scheduleLoad({ page: currentPage.value, name: searchQuery.value, immediate: true, scroll: false })
 })
 
 onUnmounted(() => {
+  clearTimeout(debounceTimer)
   debouncedSearch.cancel()
   activeController?.abort()
 })
