@@ -1,129 +1,79 @@
 <script setup>
-import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import SearchBar from './components/SearchBar.vue'
 import PaginationBar from './components/PaginationBar.vue'
-import { debounce } from './debounce'
 
-const characters = ref([])
+const allCharacters = ref([])
 const searchQuery = ref('')
 const currentPage = ref(1)
-const totalPages = ref(0)
-const isLoading = ref(false)
+const isLoading = ref(true)
 const errorMessage = ref('')
-const isNotFound = ref(false)
+const pageSize = 20
 
-let debounceTimer = null
-let activeController = null
+const filteredCharacters = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase()
 
-const API_BASE = '/api/character'
-
-function buildUrl(page, name) {
-  const params = new URLSearchParams()
-  params.set('page', String(page))
-  if (name && name.trim()) {
-    params.set('name', name.trim())
-  }
-  return `${API_BASE}?${params.toString()}`
-}
-
-async function fetchCharacters({ page = 1, name = '', controller, scroll = false } = {}) {
-  isLoading.value = true
-  errorMessage.value = ''
-  isNotFound.value = false
-
-  try {
-    const url = buildUrl(page, name)
-    const response = await fetch(url, { signal: controller.signal })
-
-    if (controller.signal.aborted) return
-
-    if (response.status === 404) {
-      characters.value = []
-      totalPages.value = 0
-      isNotFound.value = true
-      return
-    }
-
-    if (!response.ok) {
-      throw new Error(`Failed to load characters (${response.status})`)
-    }
-
-    const data = await response.json()
-    if (controller.signal.aborted) return
-
-    characters.value = data.results || []
-    totalPages.value = data.info?.pages || 0
-
-    if (scroll) {
-      await nextTick()
-      document.querySelector('#character-list')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      })
-    }
-  } catch (err) {
-    if (err.name === 'AbortError' || controller.signal.aborted) {
-      return
-    }
-    errorMessage.value = err.message || 'Something went wrong while fetching characters.'
-    characters.value = []
-    totalPages.value = 0
-  } finally {
-    if (!controller.signal.aborted) {
-      isLoading.value = false
-    }
-  }
-}
-
-function scheduleLoad({ page = 1, name = '', immediate = false, scroll = false } = {}) {
-  clearTimeout(debounceTimer)
-  activeController?.abort()
-
-  const run = () => {
-    const controller = new AbortController()
-    activeController = controller
-    fetchCharacters({ page, name, controller, scroll })
+  if (!query) {
+    return allCharacters.value
   }
 
-  if (immediate) {
-    run()
-  } else {
-    debounceTimer = setTimeout(run, 300)
-  }
-}
+  return allCharacters.value.filter(character =>
+    character.name.toLowerCase().includes(query)
+  )
+})
 
-const debouncedSearch = debounce((value) => {
-  currentPage.value = 1
-  scheduleLoad({ page: 1, name: value, immediate: true, scroll: false })
-}, 400)
+const totalPages = computed(() =>
+  Math.ceil(filteredCharacters.value.length / pageSize)
+)
+
+const isNotFound = computed(() =>
+  !isLoading.value && filteredCharacters.value.length === 0
+)
+
+const characters = computed(() => {
+  const start = (currentPage.value - 1) * pageSize
+  return filteredCharacters.value.slice(start, start + pageSize)
+})
 
 function handleSearchInput(value) {
   searchQuery.value = value
-  debouncedSearch(value)
+  currentPage.value = 1
 }
 
 function handleSearchSubmit(value) {
-  debouncedSearch.cancel()
-  searchQuery.value = value
-  currentPage.value = 1
-  scheduleLoad({ page: 1, name: value, immediate: true, scroll: false })
+  handleSearchInput(value.trim())
 }
 
 function handlePageChange(page) {
-  debouncedSearch.cancel()
   currentPage.value = page
-  scheduleLoad({ page, name: searchQuery.value, immediate: true, scroll: true })
+  nextTick(() => {
+    document.querySelector('#character-list')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    })
+  })
 }
 
-onMounted(() => {
-  scheduleLoad({ page: currentPage.value, name: searchQuery.value, immediate: true, scroll: false })
-})
+async function loadCharacters() {
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}characters.json`)
+    if (!response.ok) {
+      throw new Error(`Failed to load character data (${response.status})`)
+    }
 
-onUnmounted(() => {
-  clearTimeout(debounceTimer)
-  debouncedSearch.cancel()
-  activeController?.abort()
-})
+    const data = await response.json()
+    if (!Array.isArray(data)) {
+      throw new Error('Character data has an invalid format')
+    }
+    allCharacters.value = data
+  } catch (err) {
+    errorMessage.value = err.message || 'Something went wrong while loading characters.'
+  } finally {
+    isLoading.value = false
+  }
+}
+
+onMounted(loadCharacters)
 </script>
 
 <template>

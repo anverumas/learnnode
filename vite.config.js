@@ -2,13 +2,6 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
+  base: '/ajax/',
   plugins: [vue()],
-  server: {
-    proxy: {
-      '/api': {
-        target: 'https://rickandmortyapi.com',
-        changeOrigin: true,
-      },
-    },
-  },
 })

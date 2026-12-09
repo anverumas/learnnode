@@ -4,8 +4,12 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "predev": "npm run fetch:data",
     "dev": "vite",
-    "build": "vite build"
+    "fetch:data": "node scripts/fetch-characters.js",
+    "prebuild": "npm run fetch:data",
+    "build": "vite build",
+    "deploy": "npm run build && surge ./dist --domain ajaxTa-24B.surge.sh"
   },
   "dependencies": {
     "vue": "^3.5.0"
