@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, onMounted, nextTick } from 'vue'
+import { RouterLink } from 'vue-router'
 import SearchBar from './components/SearchBar.vue'
 import PaginationBar from './components/PaginationBar.vue'
 
@@ -78,6 +79,10 @@ onMounted(loadCharacters)
 
 <template>
   <main class="container">
+    <RouterLink class="page-switch" to="/intersection-observer">
+      My Web API Demo — Intersection Observer API
+    </RouterLink>
+
     <h1>Rick and Morty Characters</h1>
 
     <SearchBar

@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onBeforeUnmount } from 'vue'
+import { RouterLink } from 'vue-router'
 
 const isSupported = typeof window !== 'undefined' && 'IntersectionObserver' in window
 
@@ -112,6 +113,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="io-demo">
+    <RouterLink class="page-switch" to="/">
+      Rick and Morty Characters
+    </RouterLink>
+
     <h1>My Web API Demo — Intersection Observer API</h1>
     <p>
       Asynchronously observes changes in the intersection of target elements with the viewport without

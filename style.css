@@ -140,6 +140,30 @@ h1 {
 .search-btn:hover {
   background-color: #059669;
 }
+
+.page-switch {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 1rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid #10b981;
+  border-radius: 0.375rem;
+  background-color: #10b981;
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.page-switch:hover {
+  border-color: #059669;
+  background-color: #059669;
+}
+
+.page-switch:focus-visible {
+  outline: 3px solid #047857;
+  outline-offset: 3px;
+}
+
 .io-demo {
   max-width: 760px;
   margin: 0 auto;
