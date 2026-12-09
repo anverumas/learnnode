@@ -1,46 +1,50 @@
-
 <script setup>
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import SearchBar from './components/SearchBar.vue'
 import PaginationBar from './components/PaginationBar.vue'
+import { debounce } from './debounce'
 
 const characters = ref([])
-const currentPage = ref(
-  Math.max(1, Number(new URLSearchParams(window.location.search).get('page')) || 1)
-)
+const searchQuery = ref('')
+const currentPage = ref(1)
 const totalPages = ref(0)
 const isLoading = ref(false)
 const errorMessage = ref('')
+const isNotFound = ref(false)
 
-const pageCache = new Map()
-let debounceTimer = null
 let activeController = null
 
-function syncUrl(page, replace = false) {
-  const url = new URL(window.location.href)
-  url.searchParams.set('page', String(page))
-  if (replace) {
-    window.history.replaceState({ page }, '', url)
-  } else {
-    window.history.pushState({ page }, '', url)
+const API_BASE = 'https://rickandmortyapi.com/api/character'
+
+function buildUrl(page, name) {
+  const params = new URLSearchParams()
+  params.set('page', String(page))
+  if (name && name.trim()) {
+    params.set('name', name.trim())
   }
+  return `${API_BASE}?${params.toString()}`
 }
 
-async function scrollToList() {
-  await nextTick()
-  document.querySelector('#character-list')?.scrollIntoView({
-    behavior: 'smooth',
-    block: 'start',
-  })
-}
+async function fetchCharacters({ page = 1, name = '', scroll = false } = {}) {
+  // Отменяем предыдущий незавершённый запрос
+  activeController?.abort()
+  const controller = new AbortController()
+  activeController = controller
 
-async function fetchPage(page, controller, shouldScroll) {
   isLoading.value = true
   errorMessage.value = ''
+  isNotFound.value = false
 
   try {
-    const response = await fetch(`/api/character?page=${page}`, {
-      signal: controller.signal,
-    })
+    const url = buildUrl(page, name)
+    const response = await fetch(url, { signal: controller.signal })
+
+    if (response.status === 404) {
+      characters.value = []
+      totalPages.value = 0
+      isNotFound.value = true
+      return
+    }
 
     if (!response.ok) {
       throw new Error(`Failed to load characters (${response.status})`)
@@ -49,22 +53,23 @@ async function fetchPage(page, controller, shouldScroll) {
     const data = await response.json()
     if (controller.signal.aborted) return
 
-    pageCache.set(page, {
-      results: data.results,
-      pages: data.info.pages,
-    })
+    characters.value = data.results || []
+    totalPages.value = data.info?.pages || 0
 
-    characters.value = data.results
-    totalPages.value = data.info.pages
-
-    if (shouldScroll) {
-      await scrollToList()
+    if (scroll) {
+      await nextTick()
+      document.querySelector('#character-list')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
     }
-  } catch (error) {
-    if (!controller.signal.aborted && error.name !== 'AbortError') {
-      errorMessage.value = error.message || 'Failed to fetch'
-      characters.value = []
+  } catch (err) {
+    if (err.name === 'AbortError' || controller.signal.aborted) {
+      return
     }
+    errorMessage.value = err.message || 'Something went wrong while fetching characters.'
+    characters.value = []
+    totalPages.value = 0
   } finally {
     if (!controller.signal.aborted) {
       isLoading.value = false
@@ -72,121 +77,92 @@ async function fetchPage(page, controller, shouldScroll) {
   }
 }
 
-function scheduleLoad(page, { immediate = false, scroll = false, updateHistory = true } = {}) {
-  clearTimeout(debounceTimer)
-  activeController?.abort()
+const debouncedSearch = debounce((value) => {
+  currentPage.value = 1
+  fetchCharacters({ page: 1, name: value, scroll: false })
+}, 400)
 
-  if (updateHistory) {
-    syncUrl(page, immediate && !scroll)
-  }
-
-  const cached = pageCache.get(page)
-  if (cached) {
-    errorMessage.value = ''
-    isLoading.value = false
-    characters.value = cached.results
-    totalPages.value = cached.pages
-    if (scroll) {
-      scrollToList()
-    }
-    return
-  }
-
-  const run = () => {
-    const controller = new AbortController()
-    activeController = controller
-    fetchPage(page, controller, scroll)
-  }
-
-  if (immediate) {
-    run()
-  } else {
-    debounceTimer = setTimeout(run, 250)
-  }
+function handleSearchInput(value) {
+  searchQuery.value = value
+  debouncedSearch(value)
 }
 
-watch(currentPage, (page, oldPage) => {
-  if (oldPage === undefined) return
-  scheduleLoad(page, { immediate: false, scroll: true, updateHistory: true })
-})
-
-function handlePopState() {
-  const page =
-    Number(new URLSearchParams(window.location.search).get('page')) || 1
-  const clamped = Math.max(1, Math.min(page, totalPages.value || page))
-  currentPage.value = clamped
-  scheduleLoad(clamped, { immediate: true, scroll: true, updateHistory: false })
+function handleSearchSubmit(value) {
+  debouncedSearch.cancel()
+  searchQuery.value = value
+  currentPage.value = 1
+  fetchCharacters({ page: 1, name: value, scroll: false })
 }
 
-function retryCurrentPage() {
-  pageCache.delete(currentPage.value)
-  scheduleLoad(currentPage.value, { immediate: true, scroll: false, updateHistory: false })
+function handlePageChange(page) {
+  currentPage.value = page
+  fetchCharacters({ page, name: searchQuery.value, scroll: true })
 }
 
 onMounted(() => {
-  window.addEventListener('popstate', handlePopState)
-  scheduleLoad(currentPage.value, { immediate: true, scroll: false, updateHistory: true })
+  fetchCharacters({ page: currentPage.value, name: searchQuery.value, scroll: false })
 })
 
 onUnmounted(() => {
-  clearTimeout(debounceTimer)
+  debouncedSearch.cancel()
   activeController?.abort()
-  window.removeEventListener('popstate', handlePopState)
 })
-
-function changePage(page) {
-  currentPage.value = page
-}
 </script>
 
 <template>
   <main class="container">
     <h1>Rick and Morty Characters</h1>
 
+    <SearchBar
+      :model-value="searchQuery"
+      @update:model-value="handleSearchInput"
+      @search="handleSearchSubmit"
+    />
+
     <p v-if="isLoading" class="loading">
       Loading characters...
     </p>
 
-    <div v-if="errorMessage && !isLoading" class="error-box">
-      <p class="error">{{ errorMessage }}</p>
-      <button type="button" @click="retryCurrentPage">Retry</button>
+    <p v-else-if="errorMessage" class="error" role="alert">
+      {{ errorMessage }}
+    </p>
+
+    <p v-else-if="isNotFound" class="empty-state">
+      No characters found
+    </p>
+
+    <div
+      v-else-if="characters.length"
+      id="character-list"
+      class="character-grid"
+    >
+      <article
+        v-for="character in characters"
+        :key="character.id"
+        class="character-card"
+      >
+        <img
+          :src="character.image"
+          :alt="character.name"
+          loading="lazy"
+        />
+        <div class="character-info">
+          <h2>{{ character.name }}</h2>
+          <p>Status: {{ character.status }}</p>
+          <p>Species: {{ character.species }}</p>
+          <p>Location: {{ character.location?.name }}</p>
+        </div>
+      </article>
     </div>
 
-    <Transition name="fade" mode="out-in">
-      <div
-        v-if="!isLoading && characters.length"
-        id="character-list"
-        :key="currentPage"
-        class="character-grid"
-      >
-        <article
-          v-for="character in characters"
-          :key="character.id"
-          class="character-card"
-        >
-          <img
-            :src="character.image"
-            :alt="character.name"
-          />
-
-          <div class="character-info">
-            <h2>{{ character.name }}</h2>
-            <p>Status: {{ character.status }}</p>
-            <p>Species: {{ character.species }}</p>
-            <p>Location: {{ character.location.name }}</p>
-          </div>
-        </article>
-      </div>
-    </Transition>
-
     <PaginationBar
-      v-if="totalPages > 0"
+      v-if="totalPages > 0 && !isNotFound"
       :current-page="currentPage"
       :total-pages="totalPages"
-      @page-change="changePage"
+      @page-change="handlePageChange"
     />
 
-    <p class="page-info" v-if="totalPages">
+    <p v-if="totalPages > 0 && !isNotFound" class="page-info">
       Page {{ currentPage }} of {{ totalPages }}
     </p>
   </main>
