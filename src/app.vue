@@ -101,7 +101,7 @@ function scheduleLoad(page, { immediate = false, scroll = false, updateHistory =
   if (immediate) {
     run()
   } else {
-    debounceTimer = setTimeout(run, 200)
+    debounceTimer = setTimeout(run, 250)
   }
 }
 
